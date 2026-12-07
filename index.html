@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TSP Branch &amp; Bound (Reduced Cost Matrix)</title>
+<style>
+:root{--bg:#fff;--fg:#1b1f2a;--mut:#667;--card:#f4f6fa;--bd:#d5d9e2;--ac:#2a5bd7}
+@media (prefers-color-scheme:dark){:root{--bg:#14171f;--fg:#e8eaf0;--mut:#9aa;--card:#1d212c;--bd:#323848;--ac:#6f9bff}}
+*{box-sizing:border-box}body{margin:0;padding:14px;font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+h1{font-size:18px;margin:0 0 4px}p.s{margin:0 0 10px;color:var(--mut)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+button,select{padding:6px 12px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer;font:inherit}
+button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+.g{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px}
+@media(max-width:800px){.g{grid-template-columns:1fr}}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px}
+.c h2{font-size:14px;margin:0 0 6px}.sc{overflow:auto;max-height:430px}
+table{border-collapse:collapse;margin:4px 0}td,th{border:1px solid var(--bd);padding:4px 8px;text-align:center;min-width:34px}
+td.z{background:#2ea04355;font-weight:600}td.i{color:var(--mut)}th{color:var(--mut);font-weight:500}
+td input{width:42px;text-align:center;background:var(--bg);color:var(--fg);border:1px solid var(--bd)}
+#log{height:170px;overflow:auto;font-size:12.5px;line-height:1.45}#log div{border-bottom:1px dashed var(--bd);padding:2px 0}
+.lg span{display:inline-block;margin-right:12px;font-size:12px}.lg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+svg text{fill:var(--fg);font-size:11px}
+</style></head><body>
+<h1>Travelling Salesperson Problem — Branch &amp; Bound (Reduced Cost Matrix)</h1>
+<p class="s">Best-first search: always expand the live node with the lowest lower bound; prune any node whose bound ≥ best tour found.</p>
+<div class="bar">
+ Cities <select id="n"><option>4</option><option selected>5</option><option>6</option><option>7</option></select>
+ <button id="rnd">Random matrix</button><button id="ex">Classic example (5)</button>
+ <button class="p" id="step">Step ▶</button><button id="play">Auto-play</button><button id="end">Run to end</button><button id="rst">Reset</button>
+ Speed <input type="range" id="sp" min="100" max="1500" value="700">
+</div>
+<details class="c" style="margin-bottom:10px"><summary>Edit cost matrix (enter any positive numbers)</summary><div id="ed"></div><button id="ap">Apply</button></details>
+<div class="g">
+ <div class="c"><h2>State-space tree <small style="color:var(--mut)">(click a node to inspect its matrix)</small></h2>
+  <div class="lg"><span><i style="background:#f59e0b"></i>current</span><span><i style="background:#2a5bd7"></i>expanded</span><span><i style="background:#9aa"></i>live</span><span><i style="background:#e5484d"></i>pruned</span><span><i style="background:#2ea043"></i>best tour</span></div>
+  <div class="sc"><svg id="tree"></svg></div></div>
+ <div>
+  <div class="c"><h2 id="mt">Reduced matrix</h2><div id="mx"></div><div id="info"></div></div>
+  <div class="c" style="margin-top:10px"><h2>What is happening</h2><div id="log"></div></div>
+  <div class="c" style="margin-top:10px"><b>Best tour:</b> <span id="best">none yet</span></div>
+ </div></div>
+<script>
+const INF=Infinity,$=id=>document.getElementById(id);
+const EX=[[INF,20,30,10,11],[15,INF,16,4,2],[3,5,INF,2,4],[19,6,18,INF,3],[16,4,7,16,INF]];
+let N=5,C=clone(EX),nodes,best,bestPath,bestId,cur,sel,timer=null,fin;
+function clone(m){return m.map(r=>r.slice())}
+function reduce(M){let t=0;const n=M.length;
+ for(let i=0;i<n;i++){const m=Math.min(...M[i]);if(m>0&&m<INF){t+=m;for(let j=0;j<n;j++)M[i][j]-=m}}
+ for(let j=0;j<n;j++){let m=INF;for(let i=0;i<n;i++)m=Math.min(m,M[i][j]);if(m>0&&m<INF){t+=m;for(let i=0;i<n;i++)M[i][j]-=m}}
+ return t}
+function log(s){const d=document.createElement('div');d.innerHTML=s;$('log').prepend(d)}
+function init(){stopPlay();$('log').innerHTML='';const M=clone(C),r=reduce(M);
+ nodes=[{id:0,par:-1,city:0,path:[0],M,cost:r,level:0,st:'live'}];best=INF;bestPath=null;bestId=-1;cur=-1;sel=0;fin=false;
+ $('best').textContent='none yet';
+ log(`<b>Root:</b> reduce rows then columns of the original matrix. Reduction = <b>${r}</b>, so lower bound = <b>${r}</b>.`);draw()}
+function step(){if(fin)return false;
+ let live=nodes.filter(x=>x.st==='live');
+ if(!live.length){fin=true;cur=-1;log(`<b>Done.</b> No live nodes left. Optimal tour cost = <b>${best}</b>.`);draw();stopPlay();return false}
+ live.sort((a,b)=>a.cost-b.cost||b.level-a.level);const p=live[0];cur=p.id;sel=p.id;
+ if(p.cost>=best){p.st='pruned';log(`Node ${p.id} bound ${p.cost} ≥ best ${best} → pruned.`);draw();return true}
+ if(p.path.length===N){if(bestId>=0)nodes[bestId].st='done';p.st='best';best=p.cost;bestPath=p.path.slice();bestId=p.id;
+  $('best').textContent=bestPath.map(x=>x+1).join(' → ')+' → 1   (cost '+best+')';
+  log(`<b>Complete tour</b> ${bestPath.map(x=>x+1).join('→')}→1 with cost <b>${best}</b>. New upper bound; live nodes with bound ≥ ${best} will be pruned.`);
+  nodes.forEach(x=>{if(x.st==='live'&&x.cost>=best){x.st='pruned'}});draw();return true}
+ p.st='expanded';const i=p.city;let msg=`<b>Expand node ${p.id}</b> (city ${i+1}, bound ${p.cost}):`;
+ for(let j=0;j<N;j++){if(p.path.includes(j))continue;
+  const M=clone(p.M),e=M[i][j];for(let k=0;k<N;k++){M[i][k]=INF;M[k][j]=INF}
+  if(p.path.length+1<N)M[j][0]=INF;
+  const r=reduce(M),cost=p.cost+e+r,id=nodes.length;
+  nodes.push({id,par:p.id,city:j,path:[...p.path,j],M,cost,level:p.level+1,st:cost>=best?'pruned':'live'});
+  msg+=`<br>&nbsp;edge ${i+1}→${j+1}: ${p.cost} + ${e} + ${r} = <b>${cost}</b>${cost>=best?' (pruned)':''}`}
+ log(msg);draw();return true}
+function draw(){const lv={},pos={};let mx=1;
+ nodes.forEach(n=>{lv[n.level]=(lv[n.level]||0);pos[n.id]=lv[n.level]++;mx=Math.max(mx,lv[n.level])});
+ const W=Math.max(500,mx*64+20),H=N*80+30;const s=$('tree');s.setAttribute('width',W);s.setAttribute('height',H);
+ const X=n=>30+pos[n.id]*64,Y=n=>30+n.level*78;let h='';
+ nodes.forEach(n=>{if(n.par>=0){const q=nodes[n.par];h+=`<line x1="${X(q)}" y1="${Y(q)}" x2="${X(n)}" y2="${Y(n)}" stroke="#889" stroke-width="1"/>`}});
+ const col={live:'#99a3ad',expanded:'#2a5bd7',pruned:'#e5484d',best:'#2ea043',done:'#7bc88a'};
+ nodes.forEach(n=>{const c=n.id===cur?'#f59e0b':col[n.st];
+  h+=`<g style="cursor:pointer" onclick="sel=${n.id};show()"><circle cx="${X(n)}" cy="${Y(n)}" r="16" fill="${c}" stroke="${n.id===sel?'#000':'none'}" stroke-width="2"/>
+  <text x="${X(n)}" y="${Y(n)+4}" text-anchor="middle" style="fill:#fff;font-weight:600">${n.city+1}</text>
+  <text x="${X(n)}" y="${Y(n)+30}" text-anchor="middle">${n.cost}</text></g>`});
+ s.innerHTML=h;show()}
+function show(){const n=nodes[sel];$('mt').textContent=`Reduced matrix at node ${n.id}`;
+ let h='<table><tr><th></th>'+[...Array(N)].map((_,j)=>`<th>${j+1}</th>`).join('')+'</tr>';
+ n.M.forEach((r,i)=>{h+=`<tr><th>${i+1}</th>`+r.map(v=>v===INF?'<td class="i">∞</td>':`<td class="${v===0?'z':''}">${v}</td>`).join('')+'</tr>'});
+ $('mx').innerHTML=h+'</table>';
+ $('info').innerHTML=`Path: ${n.path.map(x=>x+1).join(' → ')} &nbsp;|&nbsp; Lower bound: <b>${n.cost}</b> &nbsp;|&nbsp; Status: ${n.st}`}
+function buildEd(){let h='<table>';for(let i=0;i<N;i++){h+='<tr>';for(let j=0;j<N;j++)h+=i===j?'<td class="i">∞</td>':`<td><input type="number" min="1" id="e${i}_${j}" value="${C[i][j]}"></td>`;h+='</tr>'}$('ed').firstChild&&0;$('ed').innerHTML=h+'</table>'}
+function setN(n,m){N=n;C=m;$('n').value=n;buildEd();init()}
+function rnd(){const m=[...Array(N)].map((_,i)=>[...Array(N)].map((_,j)=>i===j?INF:1+Math.floor(Math.random()*30)));return m}
+function stopPlay(){if(timer){clearInterval(timer);timer=null}$('play').textContent='Auto-play'}
+$('step').onclick=()=>{stopPlay();step()};
+$('play').onclick=()=>{if(timer){stopPlay();return}$('play').textContent='Pause';const go=()=>{if(!step())stopPlay()};timer=setInterval(go,+$('sp').value)};
+$('sp').oninput=()=>{if(timer){stopPlay();$('play').click()}};
+$('end').onclick=()=>{stopPlay();let k=0;while(step()&&k++<5000);};
+$('rst').onclick=init;
+$('n').onchange=()=>setN(+$('n').value,rnd());
+$('rnd').onclick=()=>setN(N,rnd());
+$('ex').onclick=()=>setN(5,clone(EX));
+$('ap').onclick=()=>{const m=[...Array(N)].map((_,i)=>[...Array(N)].map((_,j)=>i===j?INF:Math.max(1,+$(`e${i}_${j}`).value||1)));C=m;init()};
+buildEd();init();
+</script></body></html>
